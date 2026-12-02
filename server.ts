@@ -64,6 +64,7 @@ import {
   testAiProviderConnection,
 } from './server/gemini.ts';
 import { validateProviderBaseUrlSync } from './server/openaiClient.ts';
+import { generateQuestionImage } from './server/cloudflareImage.ts';
 import type {
   AdoptCommunityTarget,
   AiProviderPresetId,
@@ -1386,6 +1387,24 @@ async function startServer() {
         { metadata, question, instruction },
         req.user!.id
       );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Gambar AI nyata via Cloudflare Workers AI (FLUX.1 Schnell). Token + akun
+  // dibaca dari env server (CF_API_TOKEN / CF_ACCOUNT_ID), tidak pernah dari
+  // repo atau dari client. Hasil: data URL JPEG yang langsung bisa tampil di
+  // preview & cetak A4 (field ilustrasi_image).
+  app.post('/api/ai/generate-image', requireAuth, async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { metadata, question, instruction } = req.body;
+      if (!metadata || !question || !question.pertanyaan?.trim()) {
+        res.status(400).json({ error: 'Isi pertanyaan soal terlebih dahulu sebelum membuat gambar AI.' });
+        return;
+      }
+      const result = await generateQuestionImage({ metadata, question, instruction });
       res.json(result);
     } catch (err) {
       next(err);

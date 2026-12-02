@@ -161,6 +161,10 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
   const [tampilkanBobotPoin, setTampilkanBobotPoin] = useState<boolean>(true);
   const [levelKognitif, setLevelKognitif] = useState<CognitiveLevel>('Campuran');
   const [sertakanGambar, setSertakanGambar] = useState<boolean>(true);
+  /** Mode gambar per soal: 'svg' = ilustrasi vektor, 'flux' = gambar AI nyata (Cloudflare). Default: FLUX. */
+  const [imageMode, setImageMode] = useState<'svg' | 'flux'>('flux');
+  /** Instruksi gaya gambar kustom (opsional) — diteruskan ke prompt gambar. */
+  const [customImagePrompt, setCustomImagePrompt] = useState<string>('');
   const [sertakanKunci, setSertakanKunci] = useState<boolean>(true);
   const [sertakanPembahasan, setSertakanPembahasan] = useState<boolean>(true);
   const [acakUrutan, setAcakUrutan] = useState<boolean>(false);
@@ -270,6 +274,29 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
     cancelRequestedRef.current = false;
     setLoadingStep(`Membuat soal 1 dari ${totalSoal}...`);
 
+    // Cadangan SVG: hanya dibuat bila soal belum membawa ilustrasi.
+    const trySvgIllustration = async (
+      q: QuestionItem,
+      index: number,
+      total: number
+    ): Promise<QuestionItem> => {
+      if (q.ilustrasi_svg?.trim()) return q;
+      setLoadingStep(`Membuat gambar soal ${index + 1} dari ${total}...`);
+      try {
+        const ill = await api.generateIllustration({ metadata, question: q });
+        if (ill.ilustrasi_svg?.trim()) {
+          return {
+            ...q,
+            ilustrasi_svg: ill.ilustrasi_svg,
+            ilustrasi_caption: ill.ilustrasi_caption,
+          };
+        }
+      } catch {
+        // Biarkan soal tanpa gambar; guru bisa buat manual dari editor.
+      }
+      return q;
+    };
+
     try {
       for (let i = 0; i < totalSoal; i++) {
         if (cancelRequestedRef.current) {
@@ -309,26 +336,37 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
           lastErrorMessage = lastError instanceof Error ? lastError.message : '';
           break;
         }
-        // Combo dengan generate gambar: kalau soal ini belum membawa ilustrasi
-        // SVG (model sering mengosongkannya), buatkan lewat endpoint ilustrasi
-        // supaya tiap soal langsung lengkap dengan gambarnya. Gambar gagal
-        // tidak menggugurkan soal — soalnya tetap disimpan tanpa gambar.
-        if (sertakanGambar && !made.ilustrasi_svg?.trim()) {
-          setLoadingStep(`Membuat gambar soal ${i + 1} dari ${totalSoal}...`);
-          try {
-            const ill = await api.generateIllustration({
-              metadata,
-              question: made,
-            });
-            if (ill.ilustrasi_svg?.trim()) {
-              made = {
-                ...made,
-                ilustrasi_svg: ill.ilustrasi_svg,
-                ilustrasi_caption: ill.ilustrasi_caption,
-              };
+        // Combo dengan generate gambar (mode dipilih guru, default FLUX):
+        // - flux: gambar AI nyata per soal; gagal -> cadangan SVG.
+        // - svg: ilustrasi vektor; hanya dibuat bila soal belum membawanya.
+        // Gambar gagal tidak menggugurkan soal.
+        if (sertakanGambar) {
+          if (imageMode === 'flux') {
+            setLoadingStep(`Membuat gambar soal ${i + 1} dari ${totalSoal}...`);
+            let fluxOk = false;
+            try {
+              const img = await api.generateQuestionImage({
+                metadata,
+                question: made,
+                instruction: customImagePrompt.trim() || undefined,
+              });
+              if (img.ilustrasi_image?.trim()) {
+                made = {
+                  ...made,
+                  ilustrasi_image: img.ilustrasi_image,
+                  ilustrasi_svg: '',
+                  ilustrasi_caption: img.ilustrasi_caption,
+                };
+                fluxOk = true;
+              }
+            } catch {
+              // Jatuh ke SVG di bawah.
             }
-          } catch {
-            // Biarkan soal tanpa gambar; guru bisa buat manual dari editor.
+            if (!fluxOk) {
+              made = await trySvgIllustration(made, i, totalSoal);
+            }
+          } else {
+            made = await trySvgIllustration(made, i, totalSoal);
           }
         }
         rawQuestions.push(made);
@@ -894,8 +932,39 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
                   checked={sertakanGambar}
                   onChange={(e) => setSertakanGambar(e.target.checked)}
                 />
-                Sertakan diagram/gambar SVG jika diperlukan
+                Sertakan gambar pada soal
               </label>
+              {sertakanGambar && (
+                <div className="sm:col-span-2 pl-6 space-y-2">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="image-mode"
+                        checked={imageMode === 'svg'}
+                        onChange={() => setImageMode('svg')}
+                      />
+                      Ilustrasi SVG (vektor, ringan)
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="image-mode"
+                        checked={imageMode === 'flux'}
+                        onChange={() => setImageMode('flux')}
+                      />
+                      Gambar AI nyata — Cloudflare FLUX
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={customImagePrompt}
+                    onChange={(e) => setCustomImagePrompt(e.target.value)}
+                    placeholder="Instruksi gambar kustom (opsional) — mis. gaya kartun warna-warni, tanpa teks"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  />
+                </div>
+              )}
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

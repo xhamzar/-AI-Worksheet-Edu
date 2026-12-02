@@ -287,6 +287,20 @@ export const api = {
       }
     ),
 
+  // Gambar AI nyata (Cloudflare FLUX) — token dipegang server, bukan client.
+  generateQuestionImage: (body: {
+    metadata: DocumentMetadata;
+    question: QuestionItem;
+    instruction?: string;
+  }) =>
+    requestJson<{ ilustrasi_image: string; ilustrasi_caption: string }>(
+      '/api/ai/generate-image',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    ),
+
   getApiTokenInfo: () => requestJson<ApiTokenInfo>('/api/settings/api-token'),
 
   rollApiToken: () =>

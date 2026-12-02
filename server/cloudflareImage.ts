@@ -18,9 +18,35 @@ function getCloudflareConfig(): { accountId: string; apiToken: string } {
  * TIDAK dikutip mentah-mentah — model cenderung menyalin teks itu ke dalam
  * gambar dan hasilnya garbled (apalagi bahasa Indonesia). Sebagai gantinya
  * gambar digambarkan dari topiknya saja, dengan larangan teks yang tegas.
+ * Untuk soal hitungan, konsep operasinya diekstrak dari soal (angka +
+ * kata operasi) supaya gambarnya nyambung — mis. "multiplication of 7
+ * and 8" — tanpa mengutip kalimat soalnya.
  */
+function describeMathConcept(question: string): string | null {
+  const numbers = question.match(/\d+(?:[.,]\d+)?/g) ?? [];
+  const lower = question.toLowerCase();
+  const op =
+    lower.includes('dikali') || lower.includes('kali') || lower.includes('×')
+      ? 'multiplication'
+      : lower.includes('ditambah') || lower.includes('tambah') || lower.includes('+')
+        ? 'addition'
+        : lower.includes('dikurangi') || lower.includes('kurang') || lower.includes('−')
+          ? 'subtraction'
+          : lower.includes('dibagi') || lower.includes('bagi') || lower.includes('÷')
+            ? 'division'
+            : null;
+  if (op && numbers.length >= 2) {
+    return `${op} of ${numbers[0]} and ${numbers[1]}, colorful number blocks and counting objects`;
+  }
+  if (numbers.length > 0) {
+    return `numbers ${numbers.slice(0, 3).join(', ')}, colorful number blocks`;
+  }
+  return null;
+}
+
 function buildImagePrompt(
   metadata: DocumentMetadata,
+  question: QuestionItem,
   customInstruction?: string
 ): string {
   const lines = [
@@ -28,6 +54,10 @@ function buildImagePrompt(
     'Show the concept with friendly cartoon characters and clear colorful objects, simple composition, suitable for a school worksheet.',
     'Absolutely no text, no words, no letters, no numbers, no symbols, no equations in the image - pure illustration only.',
   ];
+  const concept = describeMathConcept(question.pertanyaan);
+  if (concept) {
+    lines.push(`Visual concept: ${concept}.`);
+  }
   if (customInstruction?.trim()) {
     lines.push(`Style request: ${customInstruction.trim().slice(0, 200)}`);
   }
@@ -40,7 +70,7 @@ export async function generateQuestionImage(params: {
   instruction?: string;
 }): Promise<{ ilustrasi_image: string; ilustrasi_caption: string }> {
   const { accountId, apiToken } = getCloudflareConfig();
-  const prompt = buildImagePrompt(params.metadata, params.instruction);
+  const prompt = buildImagePrompt(params.metadata, params.question, params.instruction);
 
   const res = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${FLUX_MODEL}`,

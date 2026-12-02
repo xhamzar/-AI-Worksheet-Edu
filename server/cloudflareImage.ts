@@ -14,19 +14,19 @@ function getCloudflareConfig(): { accountId: string; apiToken: string } {
 }
 
 /**
- * FLUX paling bagus dengan prompt bahasa Inggris yang visual. Teks di dalam
- * gambar diminta TIDAK ADA (model sering salah eja, apalagi bahasa Indonesia).
+ * FLUX paling bagus dengan prompt bahasa Inggris yang visual. Kalimat soal
+ * TIDAK dikutip mentah-mentah — model cenderung menyalin teks itu ke dalam
+ * gambar dan hasilnya garbled (apalagi bahasa Indonesia). Sebagai gantinya
+ * gambar digambarkan dari topiknya saja, dengan larangan teks yang tegas.
  */
 function buildImagePrompt(
   metadata: DocumentMetadata,
-  question: QuestionItem,
   customInstruction?: string
 ): string {
   const lines = [
-    `Educational illustration for Indonesian ${metadata.jenjang} school students, subject ${metadata.mapel} (${metadata.materi_pokok}).`,
-    `It should help understand this question: "${question.pertanyaan.slice(0, 200)}"`,
-    'Clean, colorful, friendly flat illustration, clear and simple, suitable for a school worksheet.',
-    'No text, no words, no letters, no numbers inside the image.',
+    `Educational illustration for Indonesian ${metadata.jenjang} school students learning ${metadata.mapel}: ${metadata.materi_pokok}.`,
+    'Show the concept with friendly cartoon characters and clear colorful objects, simple composition, suitable for a school worksheet.',
+    'Absolutely no text, no words, no letters, no numbers, no symbols, no equations in the image - pure illustration only.',
   ];
   if (customInstruction?.trim()) {
     lines.push(`Style request: ${customInstruction.trim().slice(0, 200)}`);
@@ -40,7 +40,7 @@ export async function generateQuestionImage(params: {
   instruction?: string;
 }): Promise<{ ilustrasi_image: string; ilustrasi_caption: string }> {
   const { accountId, apiToken } = getCloudflareConfig();
-  const prompt = buildImagePrompt(params.metadata, params.question, params.instruction);
+  const prompt = buildImagePrompt(params.metadata, params.instruction);
 
   const res = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${FLUX_MODEL}`,

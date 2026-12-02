@@ -530,6 +530,8 @@ export interface GenerateQuestionsPayload {
   sertakan_kunci_jawaban: boolean;
   sertakan_pembahasan: boolean;
   acak_urutan: boolean;
+  /** Ringkasan soal yang sudah dibuat di panggilan sebelumnya (hindari duplikat saat generate per soal). */
+  soal_sebelumnya?: string[];
 }
 
 export interface GenerateLKPDPayload {

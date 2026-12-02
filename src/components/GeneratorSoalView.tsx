@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import {
   type AssessmentType,
@@ -124,6 +124,22 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
+/**
+ * Ubah komposisi bobot kesulitan menjadi rencana level per soal, lalu acak
+ * urutannya supaya level Mudah/Sedang/Sulit tersebar (bukan menumpuk di awal).
+ * Dipakai generate per soal: tiap panggilan API hanya membuat 1 soal dengan
+ * level slot-nya, jadi tidak ada satu request besar yang bisa timeout (502).
+ */
+function buildDifficultyPlan(total: number, weights: DifficultyWeights): DifficultyLevel[] {
+  const counts = computeDifficultyCounts(total, weights);
+  const plan: DifficultyLevel[] = [
+    ...Array(counts.mudah).fill('Mudah'),
+    ...Array(counts.sedang).fill('Sedang'),
+    ...Array(counts.sulit).fill('Sulit'),
+  ];
+  return shuffleArray(plan);
+}
+
 export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSoalViewProps) {
   const [jenjang, setJenjang] = useState<JenjangPendidikan>('SD');
   const [kelas, setKelas] = useState<KelasLevel>(4);
@@ -151,6 +167,8 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
   const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadingStep, setLoadingStep] = useState<string>('');
+  const [generatedCount, setGeneratedCount] = useState<number>(0);
+  const cancelRequestedRef = useRef<boolean>(false);
 
   const mapelOptions = getMapelForJenjang(jenjang);
   const kelasOptions = KELAS_BY_JENJANG[jenjang];
@@ -222,13 +240,74 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
       acak_urutan: acakUrutan,
     };
 
+    // Generate per soal (bukan sekaligus): tiap panggilan API hanya membuat 1
+    // soal, jadi tidak ada satu request besar yang kelamaan lalu diputus proxy
+    // (502). Level & jenis tiap slot mengikuti komposisi yang dipilih guru.
+    const totalSoal = payload.jumlah_soal;
+    const levelPlan = buildDifficultyPlan(totalSoal, weights);
+    const rawQuestions: QuestionItem[] = [];
+    const summaries: string[] = [];
+    let stoppedReason: string | null = null;
+    let lastErrorMessage = '';
+
     setLoading(true);
-    setLoadingStep(
-      `Sedang membuat ${payload.jumlah_soal} soal ${jenjang} · ${finalMapel} Kelas ${kelas} dengan AI...`
-    );
+    setGeneratedCount(0);
+    cancelRequestedRef.current = false;
+    setLoadingStep(`Membuat soal 1 dari ${totalSoal}...`);
 
     try {
-      const { questions: rawQuestions } = await api.generateQuestions(payload);
+      for (let i = 0; i < totalSoal; i++) {
+        if (cancelRequestedRef.current) {
+          stoppedReason = 'dibatalkan';
+          break;
+        }
+        setLoadingStep(`Membuat soal ${i + 1} dari ${totalSoal}...`);
+        const slotType = selectedTypes[i % selectedTypes.length];
+        let made: QuestionItem | null = null;
+        let lastError: unknown = null;
+        // Tiap soal dicoba maks. 2x: sekali gagal (mis. timeout sesaat) tidak
+        // langsung menggugurkan seluruh dokumen.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const { questions } = await api.generateQuestions({
+              ...payload,
+              jumlah_soal: 1,
+              jenis_soal_dipilih: [slotType],
+              tingkat_kesulitan: levelPlan[i],
+              bobot_kesulitan: undefined,
+              soal_sebelumnya: summaries,
+            });
+            if (questions.length > 0) {
+              made = questions[0];
+              break;
+            }
+            lastError = new Error('Provider AI tidak mengembalikan soal.');
+          } catch (err) {
+            lastError = err;
+            if (attempt === 0) {
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+            }
+          }
+        }
+        if (!made) {
+          stoppedReason = `gagal membuat soal ke-${i + 1} setelah 2 percobaan`;
+          lastErrorMessage = lastError instanceof Error ? lastError.message : '';
+          break;
+        }
+        rawQuestions.push(made);
+        summaries.push(made.pertanyaan.slice(0, 90));
+        setGeneratedCount(rawQuestions.length);
+      }
+
+      if (rawQuestions.length === 0) {
+        onNotify(
+          'error',
+          stoppedReason === 'dibatalkan'
+            ? 'Pembuatan soal dibatalkan.'
+            : `Gagal menghasilkan soal dengan AI. ${lastErrorMessage}`
+        );
+        return;
+      }
 
       let processedQuestions: QuestionItem[] = rawQuestions.map((q, idx) => {
         if (acakUrutan && q.jenis_soal === 'pilihan_ganda' && q.opsi.length > 1) {
@@ -301,13 +380,19 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
         content,
       });
 
-      onNotify('success', `Berhasil membuat ${processedQuestions.length} soal dan siap disunting.`);
+      onNotify(
+        'success',
+        stoppedReason
+          ? `Berhasil membuat ${processedQuestions.length} dari ${totalSoal} soal (${stoppedReason}) dan siap disunting.`
+          : `Berhasil membuat ${processedQuestions.length} soal dan siap disunting.`
+      );
       onGenerated(savedDoc);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal menghasilkan soal dengan AI.');
     } finally {
       setLoading(false);
       setLoadingStep('');
+      setGeneratedCount(0);
     }
   };
 
@@ -815,12 +900,27 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
         )}
       </div>
 
-      <div className="px-5 sm:px-6 py-4 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="px-5 sm:px-6 py-4 bg-slate-50/50 flex flex-col gap-3">
+        {loading && (
+          <div
+            className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden"
+            role="progressbar"
+            aria-valuenow={generatedCount}
+            aria-valuemin={0}
+            aria-valuemax={jumlahSoal}
+          >
+            <div
+              className="h-full bg-[#0284C7] transition-all duration-300"
+              style={{ width: `${jumlahSoal > 0 ? (generatedCount / jumlahSoal) * 100 : 0}%` }}
+            />
+          </div>
+        )}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="text-xs text-slate-600">
           {loading ? (
             <span className="inline-flex items-center gap-2 font-medium text-[#0F294A]">
               <Loader2 className="w-4 h-4 animate-spin text-[#0284C7]" />
-              {loadingStep}
+              {loadingStep} ({generatedCount}/{jumlahSoal} selesai)
             </span>
           ) : (
             <span>
@@ -830,14 +930,28 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
           )}
         </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md text-xs sm:text-sm font-semibold bg-[#0F294A] text-white hover:bg-[#173966] disabled:opacity-60 transition-colors whitespace-nowrap"
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          {loading ? 'Sedang Membuat Soal...' : 'Buat Soal Sekarang'}
-        </button>
+        <div className="flex items-center gap-2">
+          {loading && (
+            <button
+              type="button"
+              onClick={() => {
+                cancelRequestedRef.current = true;
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md text-xs sm:text-sm font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 transition-colors whitespace-nowrap"
+            >
+              Batalkan
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-md text-xs sm:text-sm font-semibold bg-[#0F294A] text-white hover:bg-[#173966] disabled:opacity-60 transition-colors whitespace-nowrap"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            {loading ? 'Sedang Membuat Soal...' : 'Buat Soal Sekarang'}
+          </button>
+        </div>
+        </div>
       </div>
     </form>
   );

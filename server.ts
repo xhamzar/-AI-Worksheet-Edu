@@ -1311,8 +1311,8 @@ async function startServer() {
         res.status(400).json({ error: 'Pilih minimal satu jenis soal.' });
         return;
       }
-      if (payload.jumlah_soal < 5 || payload.jumlah_soal > 50) {
-        res.status(400).json({ error: 'Jumlah soal harus antara 5 sampai 50 butir.' });
+      if (payload.jumlah_soal < 1 || payload.jumlah_soal > 50) {
+        res.status(400).json({ error: 'Jumlah soal harus antara 1 sampai 50 butir.' });
         return;
       }
 

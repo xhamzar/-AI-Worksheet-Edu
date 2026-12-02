@@ -418,7 +418,7 @@ async function generateWorksheetQuestionsWithOpenAI(
   cfg: { base_url: string; model: string },
   userId?: string | null
 ): Promise<QuestionItem[]> {
-  const total = Math.max(5, Math.min(50, Math.round(payload.jumlah_soal)));
+  const total = Math.max(1, Math.min(50, Math.round(payload.jumlah_soal)));
   const batchSize = 15;
   const allQuestions: QuestionItem[] = [];
   const jenjang = payload.jenjang || getJenjangForKelas(payload.kelas);
@@ -459,10 +459,16 @@ async function generateWorksheetQuestionsWithOpenAI(
       .map(([k, v]) => `- ${k}: ${v} soal`)
       .join('\n');
 
+    // Ringkasan soal dari panggilan sebelumnya (generate per soal) + yang sudah
+    // dibuat di panggilan ini, supaya model tidak mengulang soal yang sama.
+    const priorSummaries: string[] = [
+      ...(payload.soal_sebelumnya ?? []),
+      ...allQuestions.map((q) => q.pertanyaan.slice(0, 90)),
+    ];
     const previousPrompts =
-      allQuestions.length > 0
-        ? `\nDaftar inti pertanyaan yang SUDAH dibuat (JANGAN diulang):\n${allQuestions
-            .map((q, idx) => `${idx + 1}. ${q.pertanyaan.slice(0, 90)}`)
+      priorSummaries.length > 0
+        ? `\nDaftar inti pertanyaan yang SUDAH dibuat (JANGAN diulang):\n${priorSummaries
+            .map((s, idx) => `${idx + 1}. ${s}`)
             .join('\n')}`
         : '';
 
@@ -548,7 +554,7 @@ async function generateWorksheetQuestionsWithGemini(
   userId?: string | null
 ): Promise<QuestionItem[]> {
   const ai = getClient(userId);
-  const total = Math.max(5, Math.min(50, Math.round(payload.jumlah_soal)));
+  const total = Math.max(1, Math.min(50, Math.round(payload.jumlah_soal)));
   const batchSize = 15;
   const allQuestions: QuestionItem[] = [];
   const jenjang = payload.jenjang || getJenjangForKelas(payload.kelas);
@@ -590,10 +596,16 @@ async function generateWorksheetQuestionsWithGemini(
       .map(([k, v]) => `- ${k}: ${v} soal`)
       .join('\n');
 
+    // Ringkasan soal dari panggilan sebelumnya (generate per soal) + yang sudah
+    // dibuat di panggilan ini, supaya model tidak mengulang soal yang sama.
+    const priorSummaries: string[] = [
+      ...(payload.soal_sebelumnya ?? []),
+      ...allQuestions.map((q) => q.pertanyaan.slice(0, 90)),
+    ];
     const previousPrompts =
-      allQuestions.length > 0
-        ? `\nDaftar inti pertanyaan yang SUDAH dibuat (JANGAN diulang atau mirip):\n${allQuestions
-            .map((q, idx) => `${idx + 1}. ${q.pertanyaan.slice(0, 90)}`)
+      priorSummaries.length > 0
+        ? `\nDaftar inti pertanyaan yang SUDAH dibuat (JANGAN diulang atau mirip):\n${priorSummaries
+            .map((s, idx) => `${idx + 1}. ${s}`)
             .join('\n')}`
         : '';
 

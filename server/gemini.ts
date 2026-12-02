@@ -28,9 +28,12 @@ import {
   normalizeQuestionToEducationalStandard,
 } from '../src/utils/questionFormatter.ts';
 
-function getClient(userId?: string | null): GoogleGenAI {
-  // Kunci milik guru diutamakan; kalau kosong, pakai kunci server (env).
-  const apiKey = getUserApiKey(userId, 'gemini') || (process.env.GEMINI_API_KEY || '').trim();
+function getClient(userId?: string | null, overrideApiKey?: string | null): GoogleGenAI {
+  // Kunci sekali pakai diutamakan, lalu kunci milik guru, lalu kunci server (env).
+  const apiKey =
+    (overrideApiKey || '').trim() ||
+    getUserApiKey(userId, 'gemini') ||
+    (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error(
       'Kunci Gemini belum diatur. Isi kunci Gemini Anda di Pengaturan > Penyedia AI (Kunci API Saya), atau atur GEMINI_API_KEY di server.'
@@ -353,7 +356,12 @@ export async function testAiProviderConnection(
     base_url?: string;
     model?: string;
   },
-  userId?: string | null
+  userId?: string | null,
+  // Kunci sekali pakai dari formulir (belum disimpan) — hanya untuk tes ini.
+  testKeys?: {
+    gemini_api_key?: string;
+    openai_api_key?: string;
+  }
 ): Promise<AiProviderTestResult> {
   const saved = getAiProviderSettings(userId);
   const activeProvider = override?.active_provider ?? saved.active_provider;
@@ -361,7 +369,11 @@ export async function testAiProviderConnection(
   if (activeProvider === 'openai_compatible') {
     const baseUrl = (override?.base_url ?? saved.base_url).trim();
     const model = (override?.model ?? saved.model).trim();
-    const res = await testOpenAICompatibleConnection({ baseUrl, model }, userId);
+    const res = await testOpenAICompatibleConnection(
+      { baseUrl, model },
+      userId,
+      testKeys?.openai_api_key
+    );
     return {
       ok: true,
       provider: 'openai_compatible',
@@ -372,7 +384,7 @@ export async function testAiProviderConnection(
   }
 
   const start = Date.now();
-  const ai = getClient(userId);
+  const ai = getClient(userId, testKeys?.gemini_api_key);
   await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
     contents: 'Balas hanya dengan kata: OK',

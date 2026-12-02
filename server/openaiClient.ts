@@ -137,11 +137,15 @@ export async function callOpenAICompatibleJson<T>(
     systemInstruction: string;
     userPrompt: string;
   },
-  userId?: string | null
+  userId?: string | null,
+  // Kunci sekali pakai (mis. dari tombol Tes sebelum disimpan) — tidak disimpan.
+  overrideApiKey?: string | null
 ): Promise<T> {
-  // Kunci milik guru diutamakan; kalau kosong, pakai kunci server (env).
+  // Kunci sekali pakai diutamakan, lalu kunci milik guru, lalu kunci server (env).
   const apiKey =
-    getUserApiKey(userId, 'openai') || (process.env.OPENAI_API_KEY || '').trim();
+    (overrideApiKey || '').trim() ||
+    getUserApiKey(userId, 'openai') ||
+    (process.env.OPENAI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error(
       'Kunci API provider belum diatur. Isi kunci Anda di Pengaturan > Penyedia AI (Kunci API Saya), atau atur OPENAI_API_KEY di server.'
@@ -251,7 +255,8 @@ export async function testOpenAICompatibleConnection(
     baseUrl: string;
     model: string;
   },
-  userId?: string | null
+  userId?: string | null,
+  overrideApiKey?: string | null
 ): Promise<{ model: string; latency_ms: number; message: string }> {
   const start = Date.now();
   const data = await callOpenAICompatibleJson<{ status?: string }>(
@@ -261,7 +266,8 @@ export async function testOpenAICompatibleConnection(
       systemInstruction: 'Anda asisten pengujian koneksi. Balas hanya dalam format JSON: {"status":"ok"}.',
       userPrompt: 'Balas dengan JSON {"status":"ok"} sekarang.',
     },
-    userId
+    userId,
+    overrideApiKey
   );
   const latency_ms = Date.now() - start;
   const okText = data?.status ? ` (${String(data.status)})` : '';

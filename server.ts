@@ -553,6 +553,9 @@ async function startServer() {
         active_provider?: AiProviderType;
         base_url?: string;
         model?: string;
+        // Kunci sekali pakai dari formulir (belum disimpan) — hanya untuk tes ini.
+        gemini_api_key?: string;
+        openai_api_key?: string;
       };
       const result = await testAiProviderConnection(
         {
@@ -560,7 +563,17 @@ async function startServer() {
           base_url: body?.base_url,
           model: body?.model,
         },
-        req.user!.id
+        req.user!.id,
+        {
+          gemini_api_key:
+            typeof body?.gemini_api_key === 'string' && body.gemini_api_key.trim()
+              ? body.gemini_api_key.trim()
+              : undefined,
+          openai_api_key:
+            typeof body?.openai_api_key === 'string' && body.openai_api_key.trim()
+              ? body.openai_api_key.trim()
+              : undefined,
+        }
       );
       res.json(result);
     } catch (err) {

@@ -334,6 +334,8 @@ export const api = {
     active_provider?: AiProviderType;
     base_url?: string;
     model?: string;
+    gemini_api_key?: string;
+    openai_api_key?: string;
   }) =>
     requestJson<AiProviderTestResult>('/api/settings/ai-provider/test', {
       method: 'POST',

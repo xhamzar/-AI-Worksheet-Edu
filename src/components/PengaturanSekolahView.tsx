@@ -386,10 +386,18 @@ export function PengaturanSekolahView({
     setTestingAiProvider(true);
     setAiTestResult(null);
     try {
+      // Sertakan kunci yang baru diketik (belum disimpan) supaya tes memakai
+      // kunci tersebut — tidak perlu klik Simpan dulu.
       const res = await api.testAiProviderSettings({
         active_provider: aiForm.active_provider,
         base_url: aiForm.base_url,
         model: aiForm.model,
+        ...(aiForm.gemini_api_key.trim()
+          ? { gemini_api_key: aiForm.gemini_api_key.trim() }
+          : {}),
+        ...(aiForm.openai_api_key.trim()
+          ? { openai_api_key: aiForm.openai_api_key.trim() }
+          : {}),
       });
       setAiTestResult(res);
       onNotify('success', 'Koneksi provider AI berhasil terhubung.');

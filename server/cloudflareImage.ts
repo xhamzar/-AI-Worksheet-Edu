@@ -56,8 +56,11 @@ export async function generateQuestionImage(params: {
     }
   );
 
+  // Cloudflare mengembalikan gambar dalam dua bentuk (keduanya pernah
+  // teramati): biner image/* langsung, atau JSON {"result":{"image": base64}}.
+  // Terima keduanya.
   const contentType = res.headers.get('content-type') || '';
-  if (!res.ok || !contentType.startsWith('image/')) {
+  if (!res.ok) {
     let detail = '';
     try {
       const data = (await res.json()) as {
@@ -81,12 +84,21 @@ export async function generateQuestionImage(params: {
     );
   }
 
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length < 1000) {
+  let jpeg: Buffer | null = null;
+  if (contentType.startsWith('image/')) {
+    jpeg = Buffer.from(await res.arrayBuffer());
+  } else {
+    const data = (await res.json()) as { result?: { image?: string } };
+    const b64 = (data?.result?.image || '').trim();
+    if (b64) {
+      jpeg = Buffer.from(b64, 'base64');
+    }
+  }
+  if (!jpeg || jpeg.length < 1000) {
     throw new Error('Cloudflare mengembalikan gambar kosong.');
   }
   return {
-    ilustrasi_image: `data:image/jpeg;base64,${buf.toString('base64')}`,
+    ilustrasi_image: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
     ilustrasi_caption: `Ilustrasi AI: ${params.question.pertanyaan.slice(0, 80)}`,
   };
 }

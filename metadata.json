@@ -1,0 +1,6 @@
+{
+  "name": "AI Worksheet Generator SD",
+  "description": "Aplikasi pembuat lembar kerja peserta didik (LKPD), soal asesmen otomatis, kisi-kisi, dan bank soal untuk guru Sekolah Dasar kelas 1 sampai 6 di Indonesia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -158,6 +158,16 @@ const QUESTION_ITEM_SCHEMA = {
       type: Type.STRING,
       description: 'Keterangan gambar singkat jika ilustrasi_svg diisi.',
     },
+    butuh_gambar: {
+      type: Type.BOOLEAN,
+      description:
+        'Wajib diisi. true bila soal ini lebih mudah dipahami dengan visual (diagram, bangun, grafik, benda, denah, proses); false bila soal hitungan/teks murni tanpa perlu gambar.',
+    },
+    jenis_gambar: {
+      type: Type.STRING,
+      description:
+        'Saran jenis gambar bila butuh_gambar true: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu. Kosongkan bila butuh_gambar false.',
+    },
   },
   required: [
     'jenis_soal',
@@ -169,6 +179,7 @@ const QUESTION_ITEM_SCHEMA = {
     'kunci_jawaban',
     'pembahasan',
     'indikator_soal',
+    'butuh_gambar',
   ],
 };
 
@@ -317,6 +328,15 @@ function normalizeQuestionItem(
     ilustrasi_svg: sanitizeSvg(String(raw.ilustrasi_svg || '')),
     ilustrasi_image: '',
     ilustrasi_caption: String(raw.ilustrasi_caption || '').trim(),
+    // Keputusan AI per soal: butuh gambar atau tidak, dan jenis apa.
+    // Bila model tidak mengisi, anggap butuh (perilaku lama).
+    butuh_gambar: raw.butuh_gambar === false ? false : true,
+    jenis_gambar:
+      raw.jenis_gambar === 'svg' ||
+      raw.jenis_gambar === 'gambar' ||
+      raw.jenis_gambar === 'keduanya'
+        ? raw.jenis_gambar
+        : undefined,
     ruang_jawaban_baris,
   };
 
@@ -486,8 +506,8 @@ Aturan wajib penulisan standar pendidikan:
 9. Ikuti komposisi tingkat kesulitan (Mudah, Sedang, Sulit) yang diminta secara akurat.
 10. ${
       payload.sertakan_gambar
-        ? 'Sertakan ilustrasi_svg valid (<svg viewBox="0 0 320 180" width="320" height="180" xmlns="http://www.w3.org/2000/svg">...</svg>) pada soal yang memerlukan visual; jika tidak perlu, isi "".'
-        : 'Kosongkan ilustrasi_svg ("").'
+        ? 'Untuk TIAP soal, KAMU yang memutuskan apakah soal itu butuh gambar: isi butuh_gambar true bila soal lebih mudah dipahami dengan visual (diagram, bangun, grafik, benda, denah, proses), false bila soal hitungan/teks murni tanpa perlu gambar. Bila true, isi jenis_gambar dengan saranmu: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu; sertakan ilustrasi_svg valid (<svg viewBox="0 0 320 180" width="320" height="180" xmlns="http://www.w3.org/2000/svg">...</svg>) bila jenis_gambar "svg" atau "keduanya", kosongkan ilustrasi_svg bila jenis_gambar "gambar" (gambar dibuat terpisah). Bila butuh_gambar false, kosongkan jenis_gambar dan ilustrasi_svg.'
+        : 'Isi butuh_gambar false dan kosongkan ilustrasi_svg ("") untuk semua soal karena guru memilih tanpa gambar.'
     }`;
 
     const userPrompt = `Buat tepat ${take} butir soal asesmen ${jenjang}:
@@ -519,7 +539,9 @@ Kembalikan JSON dengan format PERSIS:
       "pembahasan": "...",
       "indikator_soal": "...",
       "ilustrasi_svg": "",
-      "ilustrasi_caption": ""
+      "ilustrasi_caption": "",
+      "butuh_gambar": true,
+      "jenis_gambar": "svg"
     }
   ]
 }`;
@@ -622,8 +644,8 @@ Aturan wajib penulisan standar pendidikan:
 9. Jangan pernah mengulang soal yang sama atau mirip. Buat variasi konteks dan sudut pandang.
 10. ${
       payload.sertakan_gambar
-        ? 'Sertakan ilustrasi_svg yang rapi, jelas, edukatif (misalnya diagram, grafik, bangun geometri, rangkaian listrik, atau ilustrasi konsep) pada soal-soal yang terbantu visualnya (minimal 30% soal memiliki ilustrasi_svg dengan viewBox="0 0 320 180", stroke dan teks terbaca jelas untuk cetak hitam-putih maupun warna). Jika soal murni teks tanpa perlu gambar, kosongkan ilustrasi_svg.'
-        : 'Kosongkan field ilustrasi_svg (string kosong "") karena guru memilih tanpa gambar.'
+        ? 'Untuk TIAP soal, KAMU yang memutuskan apakah soal itu butuh gambar: isi butuh_gambar true bila soal lebih mudah dipahami dengan visual (diagram, bangun, grafik, benda, denah, proses), false bila soal hitungan/teks murni tanpa perlu gambar. Bila true, isi jenis_gambar dengan saranmu: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu; sertakan ilustrasi_svg yang rapi, jelas, edukatif (viewBox="0 0 320 180", stroke dan teks terbaca jelas untuk cetak hitam-putih maupun warna) bila jenis_gambar "svg" atau "keduanya", kosongkan ilustrasi_svg bila jenis_gambar "gambar" (gambar dibuat terpisah). Bila butuh_gambar false, kosongkan jenis_gambar dan ilustrasi_svg.'
+        : 'Isi butuh_gambar false dan kosongkan field ilustrasi_svg (string kosong "") karena guru memilih tanpa gambar.'
     }
 11. Kunci jawaban dan pembahasan wajib akurat secara keilmuan, baku, dan mudah dipahami peserta didik ${jenjang}.`;
 
@@ -713,8 +735,8 @@ Jenis soal: ${existingQuestion.jenis_soal}, Kesulitan: ${existingQuestion.tingka
 Catatan guru: ${instruction || 'Buat variasi soal baru yang segar.'}
 Soal lama: "${existingQuestion.stimulus ? `${existingQuestion.stimulus} | ` : ''}${existingQuestion.pertanyaan}"
 Jangan duplikasi soal berikut:\n${otherQuestionsSummary.slice(0, 15).join('\n')}
-${includeSvg ? 'Sertakan ilustrasi_svg valid jika relevan.' : 'Kosongkan ilustrasi_svg ("").'}
-Format JSON: {"jenis_soal":"${existingQuestion.jenis_soal}","tingkat_kesulitan":"${existingQuestion.tingkat_kesulitan}","level_kognitif":"${existingQuestion.level_kognitif}","stimulus":"","pertanyaan":"...","opsi":[],"pasangan":[],"kunci_jawaban":"...","pembahasan":"...","indikator_soal":"...","ilustrasi_svg":"","ilustrasi_caption":""}`,
+${includeSvg ? 'Tentukan butuh_gambar (true/false) dan jenis_gambar ("svg"/"gambar"/"keduanya") sesuai kebutuhan soal; sertakan ilustrasi_svg valid bila jenis_gambar "svg" atau "keduanya".' : 'Isi butuh_gambar false dan kosongkan ilustrasi_svg ("").'}
+Format JSON: {"jenis_soal":"${existingQuestion.jenis_soal}","tingkat_kesulitan":"${existingQuestion.tingkat_kesulitan}","level_kognitif":"${existingQuestion.level_kognitif}","stimulus":"","pertanyaan":"...","opsi":[],"pasangan":[],"kunci_jawaban":"...","pembahasan":"...","indikator_soal":"...","ilustrasi_svg":"","ilustrasi_caption":"","butuh_gambar":true,"jenis_gambar":"svg"}`,
       }, userId);
       const normalized = normalizeQuestionItem(parsed, existingQuestion.order, [
         existingQuestion.jenis_soal,

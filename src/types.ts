@@ -101,6 +101,10 @@ export interface QuestionItem {
   ilustrasi_svg?: string;
   ilustrasi_image?: string;
   ilustrasi_caption?: string;
+  /** AI yang memutuskan: apakah soal ini butuh gambar? (undefined = belum diputuskan, anggap butuh) */
+  butuh_gambar?: boolean;
+  /** Saran AI soal jenis gambar: 'svg' = diagram/grafik, 'gambar' = ilustrasi nyata, 'keduanya' = keduanya. */
+  jenis_gambar?: 'svg' | 'gambar' | 'keduanya';
   ruang_jawaban_baris: number;
 }
 

@@ -1103,6 +1103,16 @@ export function DocumentEditorView({
                   <span className="text-xs font-semibold text-[#0F294A]">
                     Gambar / Ilustrasi Soal (Opsional)
                   </span>
+                  {editingQuestion.jenis_gambar && editingQuestion.butuh_gambar !== false && (
+                    <span className="text-[11px] text-slate-500">
+                      Saran AI:{' '}
+                      {editingQuestion.jenis_gambar === 'svg'
+                        ? 'Diagram SVG'
+                        : editingQuestion.jenis_gambar === 'gambar'
+                          ? 'Gambar AI'
+                          : 'Gambar AI + Diagram SVG'}
+                    </span>
+                  )}
                   {(activeSvg || editingQuestion.ilustrasi_image) && (
                     <button
                       type="button"
@@ -1122,14 +1132,15 @@ export function DocumentEditorView({
 
                 {(activeSvg || editingQuestion.ilustrasi_image) && (
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    {editingQuestion.ilustrasi_image ? (
+                    {editingQuestion.ilustrasi_image && (
                       <img
                         src={editingQuestion.ilustrasi_image}
                         alt={editingQuestion.ilustrasi_caption || 'Ilustrasi soal'}
                         referrerPolicy="no-referrer"
                         className="w-full max-w-[260px] max-h-40 object-contain bg-white border border-slate-200 rounded p-1.5 shrink-0"
                       />
-                    ) : (
+                    )}
+                    {activeSvg && (
                       <div
                         className="w-full max-w-[260px] shrink-0 bg-white border border-slate-200 rounded p-2 [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
                         dangerouslySetInnerHTML={{ __html: activeSvg }}
@@ -1622,19 +1633,20 @@ export function DocumentEditorView({
                         )}
                       </p>
 
-                      {q.ilustrasi_image ? (
+                      {q.ilustrasi_image && (
                         <img
                           src={q.ilustrasi_image}
                           alt={q.ilustrasi_caption || 'Gambar soal'}
                           referrerPolicy="no-referrer"
                           className="max-w-[240px] max-h-44 object-contain my-1.5"
                         />
-                      ) : cleanSvg ? (
+                      )}
+                      {cleanSvg && (
                         <div
                           className="w-full max-w-[240px] my-1.5 [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
                           dangerouslySetInnerHTML={{ __html: cleanSvg }}
                         />
-                      ) : null}
+                      )}
 
                       {q.ilustrasi_caption && (
                         <p className="text-[8.5pt] italic text-slate-500">

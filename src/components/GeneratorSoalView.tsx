@@ -297,6 +297,32 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
       return q;
     };
 
+    // Gambar AI nyata (FLUX) per soal. Mengembalikan soal apa adanya bila gagal.
+    const tryFluxImage = async (
+      q: QuestionItem,
+      index: number,
+      total: number
+    ): Promise<QuestionItem> => {
+      setLoadingStep(`Membuat gambar soal ${index + 1} dari ${total}...`);
+      try {
+        const img = await api.generateQuestionImage({
+          metadata,
+          question: q,
+          instruction: customImagePrompt.trim() || undefined,
+        });
+        if (img.ilustrasi_image?.trim()) {
+          return {
+            ...q,
+            ilustrasi_image: img.ilustrasi_image,
+            ilustrasi_caption: img.ilustrasi_caption,
+          };
+        }
+      } catch {
+        // Gagal -> pemanggil yang menentukan cadangan.
+      }
+      return q;
+    };
+
     try {
       for (let i = 0; i < totalSoal; i++) {
         if (cancelRequestedRef.current) {
@@ -336,37 +362,31 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
           lastErrorMessage = lastError instanceof Error ? lastError.message : '';
           break;
         }
-        // Combo dengan generate gambar (mode dipilih guru, default FLUX):
-        // - flux: gambar AI nyata per soal; gagal -> cadangan SVG.
-        // - svg: ilustrasi vektor; hanya dibuat bila soal belum membawanya.
+        // AI yang memutuskan tiap soal butuh gambar atau tidak, dan jenis apa
+        // (svg / gambar / keduanya). Mode pilihan guru dipakai bila AI tidak
+        // memberi saran jenis. Checkbox "Sertakan gambar" tetap saklar utama.
         // Gambar gagal tidak menggugurkan soal.
         if (sertakanGambar) {
-          if (imageMode === 'flux') {
-            setLoadingStep(`Membuat gambar soal ${i + 1} dari ${totalSoal}...`);
-            let fluxOk = false;
-            try {
-              const img = await api.generateQuestionImage({
-                metadata,
-                question: made,
-                instruction: customImagePrompt.trim() || undefined,
-              });
-              if (img.ilustrasi_image?.trim()) {
-                made = {
-                  ...made,
-                  ilustrasi_image: img.ilustrasi_image,
-                  ilustrasi_svg: '',
-                  ilustrasi_caption: img.ilustrasi_caption,
-                };
-                fluxOk = true;
+          if (made.butuh_gambar === false) {
+            // AI memutuskan soal ini tidak butuh gambar — bersihkan visual apa pun.
+            made = { ...made, ilustrasi_svg: '', ilustrasi_image: '', ilustrasi_caption: '' };
+          } else {
+            const type = made.jenis_gambar ?? (imageMode === 'flux' ? 'gambar' : 'svg');
+            if (type === 'svg') {
+              made = await trySvgIllustration(made, i, totalSoal);
+            } else if (type === 'gambar') {
+              const hadSvg = Boolean(made.ilustrasi_svg?.trim());
+              made = await tryFluxImage(made, i, totalSoal);
+              if (made.ilustrasi_image?.trim()) {
+                made = { ...made, ilustrasi_svg: '' };
+              } else if (!hadSvg) {
+                made = await trySvgIllustration(made, i, totalSoal);
               }
-            } catch {
-              // Jatuh ke SVG di bawah.
-            }
-            if (!fluxOk) {
+            } else {
+              // 'keduanya': gambar nyata + diagram SVG.
+              made = await tryFluxImage(made, i, totalSoal);
               made = await trySvgIllustration(made, i, totalSoal);
             }
-          } else {
-            made = await trySvgIllustration(made, i, totalSoal);
           }
         }
         rawQuestions.push(made);
@@ -963,6 +983,11 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
                     placeholder="Instruksi gambar kustom (opsional) — mis. gaya kartun warna-warni, tanpa teks"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
                   />
+                  <p className="text-[11px] leading-snug text-slate-500">
+                    AI yang memutuskan tiap soal butuh gambar atau tidak, dan
+                    menyarankan jenisnya (SVG / gambar / keduanya); pilihan di
+                    atas dipakai bila AI tidak memberi saran.
+                  </p>
                 </div>
               )}
               <label className="flex items-center gap-2 cursor-pointer">

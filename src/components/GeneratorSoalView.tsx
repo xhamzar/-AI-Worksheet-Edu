@@ -8,6 +8,7 @@ import {
   type DifficultyLevel,
   type DifficultyPointMap,
   type DifficultyWeights,
+  type DocumentMetadata,
   FASE_BY_JENJANG,
   type FaseKurikulum,
   type GenerateQuestionsPayload,
@@ -245,6 +246,20 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
     // (502). Level & jenis tiap slot mengikuti komposisi yang dipilih guru.
     const totalSoal = payload.jumlah_soal;
     const levelPlan = buildDifficultyPlan(totalSoal, weights);
+    // Metadata dipakai juga untuk generate ilustrasi per soal di loop bawah.
+    const metadata: DocumentMetadata = {
+      jenjang,
+      kelas,
+      fase,
+      kurikulum,
+      semester,
+      mapel: finalMapel,
+      assessment_type: assessmentType,
+      materi_pokok: materiPokok.trim(),
+      tujuan_pembelajaran: tujuanPembelajaran.trim(),
+      capaian_pembelajaran: capaianPembelajaran.trim(),
+      bobot_kesulitan: weights,
+    };
     const rawQuestions: QuestionItem[] = [];
     const summaries: string[] = [];
     let stoppedReason: string | null = null;
@@ -293,6 +308,28 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
           stoppedReason = `gagal membuat soal ke-${i + 1} setelah 2 percobaan`;
           lastErrorMessage = lastError instanceof Error ? lastError.message : '';
           break;
+        }
+        // Combo dengan generate gambar: kalau soal ini belum membawa ilustrasi
+        // SVG (model sering mengosongkannya), buatkan lewat endpoint ilustrasi
+        // supaya tiap soal langsung lengkap dengan gambarnya. Gambar gagal
+        // tidak menggugurkan soal — soalnya tetap disimpan tanpa gambar.
+        if (sertakanGambar && !made.ilustrasi_svg?.trim()) {
+          setLoadingStep(`Membuat gambar soal ${i + 1} dari ${totalSoal}...`);
+          try {
+            const ill = await api.generateIllustration({
+              metadata,
+              question: made,
+            });
+            if (ill.ilustrasi_svg?.trim()) {
+              made = {
+                ...made,
+                ilustrasi_svg: ill.ilustrasi_svg,
+                ilustrasi_caption: ill.ilustrasi_caption,
+              };
+            }
+          } catch {
+            // Biarkan soal tanpa gambar; guru bisa buat manual dari editor.
+          }
         }
         rawQuestions.push(made);
         summaries.push(made.pertanyaan.slice(0, 90));
@@ -364,19 +401,7 @@ export function GeneratorSoalView({ school, onGenerated, onNotify }: GeneratorSo
         id: crypto.randomUUID(),
         type: 'worksheet',
         title,
-        metadata: {
-          jenjang,
-          kelas,
-          fase,
-          kurikulum,
-          semester,
-          mapel: finalMapel,
-          assessment_type: assessmentType,
-          materi_pokok: materiPokok.trim(),
-          tujuan_pembelajaran: tujuanPembelajaran.trim(),
-          capaian_pembelajaran: capaianPembelajaran.trim(),
-          bobot_kesulitan: weights,
-        },
+        metadata,
         content,
       });
 

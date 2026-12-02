@@ -1,5 +1,6 @@
 import dns from 'dns/promises';
 import net from 'net';
+import { getUserApiKey } from './db.ts';
 
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split('.').map((p) => Number(p));
@@ -129,16 +130,21 @@ function buildChatCompletionsUrl(cleanBaseUrl: string): string {
   return `${cleanBaseUrl}/chat/completions`;
 }
 
-export async function callOpenAICompatibleJson<T>(params: {
-  baseUrl: string;
-  model: string;
-  systemInstruction: string;
-  userPrompt: string;
-}): Promise<T> {
-  const apiKey = (process.env.OPENAI_API_KEY || '').trim();
+export async function callOpenAICompatibleJson<T>(
+  params: {
+    baseUrl: string;
+    model: string;
+    systemInstruction: string;
+    userPrompt: string;
+  },
+  userId?: string | null
+): Promise<T> {
+  // Kunci milik guru diutamakan; kalau kosong, pakai kunci server (env).
+  const apiKey =
+    getUserApiKey(userId, 'openai') || (process.env.OPENAI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error(
-      'OPENAI_API_KEY belum diatur. Silakan tambahkan secret OPENAI_API_KEY di panel Settings > Secrets terlebih dahulu.'
+      'Kunci API provider belum diatur. Isi kunci Anda di Pengaturan > Penyedia AI (Kunci API Saya), atau atur OPENAI_API_KEY di server.'
     );
   }
 
@@ -197,7 +203,7 @@ export async function callOpenAICompatibleJson<T>(params: {
     const upstreamMsg = errObj?.message || attempt.text.slice(0, 220) || `HTTP ${attempt.res.status}`;
     if (attempt.res.status === 401 || attempt.res.status === 403) {
       throw new Error(
-        `Kunci API provider ditolak (${attempt.res.status}). Periksa kembali OPENAI_API_KEY di Settings > Secrets.`
+        `Kunci API provider ditolak (${attempt.res.status}). Periksa kembali kunci Anda di Pengaturan > Penyedia AI.`
       );
     }
     if (attempt.res.status === 404) {
@@ -240,17 +246,23 @@ export async function callOpenAICompatibleJson<T>(params: {
   }
 }
 
-export async function testOpenAICompatibleConnection(params: {
-  baseUrl: string;
-  model: string;
-}): Promise<{ model: string; latency_ms: number; message: string }> {
+export async function testOpenAICompatibleConnection(
+  params: {
+    baseUrl: string;
+    model: string;
+  },
+  userId?: string | null
+): Promise<{ model: string; latency_ms: number; message: string }> {
   const start = Date.now();
-  const data = await callOpenAICompatibleJson<{ status?: string }>({
-    baseUrl: params.baseUrl,
-    model: params.model,
-    systemInstruction: 'Anda asisten pengujian koneksi. Balas hanya dalam format JSON: {"status":"ok"}.',
-    userPrompt: 'Balas dengan JSON {"status":"ok"} sekarang.',
-  });
+  const data = await callOpenAICompatibleJson<{ status?: string }>(
+    {
+      baseUrl: params.baseUrl,
+      model: params.model,
+      systemInstruction: 'Anda asisten pengujian koneksi. Balas hanya dalam format JSON: {"status":"ok"}.',
+      userPrompt: 'Balas dengan JSON {"status":"ok"} sekarang.',
+    },
+    userId
+  );
   const latency_ms = Date.now() - start;
   const okText = data?.status ? ` (${String(data.status)})` : '';
   return {

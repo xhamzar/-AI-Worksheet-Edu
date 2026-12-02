@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Copy,
   Cpu,
+  Eye,
+  EyeOff,
   ImagePlus,
   KeyRound,
   Loader2,
@@ -149,13 +151,22 @@ export function PengaturanSekolahView({
     base_url: string;
     model: string;
     fallback_to_gemini: boolean;
+    /** Input kunci (tidak pernah diisi dari server; hanya dikirim saat disimpan). */
+    gemini_api_key: string;
+    openai_api_key: string;
   }>({
     active_provider: 'gemini',
     preset_id: 'openai',
     base_url: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     fallback_to_gemini: true,
+    gemini_api_key: '',
+    openai_api_key: '',
   });
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showOpenaiKey, setShowOpenaiKey] = useState(false);
+  const [clearGeminiKey, setClearGeminiKey] = useState(false);
+  const [clearOpenaiKey, setClearOpenaiKey] = useState(false);
   const [savingAi, setSavingAi] = useState(false);
   const [testingAiProvider, setTestingAiProvider] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<AiProviderTestResult | null>(null);
@@ -179,7 +190,11 @@ export function PengaturanSekolahView({
         base_url: providerCfg.base_url,
         model: providerCfg.model,
         fallback_to_gemini: providerCfg.fallback_to_gemini,
+        gemini_api_key: '',
+        openai_api_key: '',
       });
+      setClearGeminiKey(false);
+      setClearOpenaiKey(false);
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal memuat pengaturan API.');
     } finally {
@@ -322,7 +337,26 @@ export function PengaturanSekolahView({
     setSavingAi(true);
     setAiTestResult(null);
     try {
-      const updated = await api.updateAiProviderSettings(aiForm);
+      // Kunci hanya dikirim bila baru diketik atau diminta hapus; bila tidak,
+      // kunci lama yang tersimpan di server tidak berubah.
+      const payload = {
+        active_provider: aiForm.active_provider,
+        preset_id: aiForm.preset_id,
+        base_url: aiForm.base_url,
+        model: aiForm.model,
+        fallback_to_gemini: aiForm.fallback_to_gemini,
+        ...(clearGeminiKey
+          ? { gemini_api_key: '' }
+          : aiForm.gemini_api_key.trim()
+            ? { gemini_api_key: aiForm.gemini_api_key.trim() }
+            : {}),
+        ...(clearOpenaiKey
+          ? { openai_api_key: '' }
+          : aiForm.openai_api_key.trim()
+            ? { openai_api_key: aiForm.openai_api_key.trim() }
+            : {}),
+      };
+      const updated = await api.updateAiProviderSettings(payload);
       setAiSettings(updated);
       setAiForm({
         active_provider: updated.active_provider,
@@ -330,7 +364,11 @@ export function PengaturanSekolahView({
         base_url: updated.base_url,
         model: updated.model,
         fallback_to_gemini: updated.fallback_to_gemini,
+        gemini_api_key: '',
+        openai_api_key: '',
       });
+      setClearGeminiKey(false);
+      setClearOpenaiKey(false);
       onNotify(
         'success',
         updated.active_provider === 'gemini'
@@ -795,7 +833,7 @@ export function PengaturanSekolahView({
                           </span>
                         ) : (
                           <span className="text-[11px] font-semibold text-amber-700">
-                            Perlu Secret
+                            Belum Ada Kunci
                           </span>
                         )}
                       </div>
@@ -803,6 +841,164 @@ export function PengaturanSekolahView({
                         Hubungkan ke OpenAI, OpenRouter, Groq, DeepSeek, Together, atau URL kustom.
                       </p>
                     </button>
+                  </div>
+
+                  {/* Kunci API per akun guru */}
+                  <div className="pt-4 border-t border-slate-200 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#0F294A] flex items-center gap-2">
+                        <KeyRound className="w-4 h-4 text-[#0284C7]" />
+                        Kunci API Saya (per Akun)
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        Setiap guru memakai kunci API-nya sendiri untuk generate soal, LKPD,
+                        kisi-kisi, dan gambar. Kunci tersimpan terenkripsi di server dan tidak
+                        pernah ditampilkan utuh. Kosongkan bila ingin memakai kunci server (bila
+                        ada).
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        Kunci Google Gemini
+                      </label>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            type={showGeminiKey ? 'text' : 'password'}
+                            value={aiForm.gemini_api_key}
+                            onChange={(e) => {
+                              setAiForm((p) => ({ ...p, gemini_api_key: e.target.value }));
+                              setClearGeminiKey(false);
+                              setAiTestResult(null);
+                            }}
+                            placeholder={
+                              aiSettings?.gemini_key_source === 'user' &&
+                              aiSettings.gemini_key_preview
+                                ? `Kunci tersimpan (${aiSettings.gemini_key_preview}) — isi untuk mengganti`
+                                : 'Tempel kunci Gemini (AIza...)'
+                            }
+                            autoComplete="off"
+                            className="w-full px-3 py-2 pr-24 text-sm font-mono-tabular border border-slate-300 rounded-md bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowGeminiKey((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7]"
+                          >
+                            {showGeminiKey ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                            {showGeminiKey ? 'Sembunyikan' : 'Lihat'}
+                          </button>
+                        </div>
+                        {aiSettings?.gemini_key_source === 'user' && !clearGeminiKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClearGeminiKey(true);
+                              setAiForm((p) => ({ ...p, gemini_api_key: '' }));
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-md border border-red-200 bg-white text-xs font-semibold text-red-700 hover:bg-red-50 whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {clearGeminiKey ? (
+                          <span className="text-amber-700 font-semibold">
+                            Kunci akan dihapus saat Anda klik Simpan Pengaturan AI.
+                          </span>
+                        ) : aiSettings?.gemini_key_source === 'user' ? (
+                          <span className="text-emerald-700 font-semibold">
+                            Kunci saya aktif ({aiSettings.gemini_key_preview})
+                          </span>
+                        ) : aiSettings?.gemini_key_source === 'server' ? (
+                          <span>
+                            Memakai kunci server — isi di sini untuk memakai kunci sendiri.
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-semibold">
+                            Belum ada kunci — Gemini belum bisa dipakai.
+                          </span>
+                        )}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        Kunci OpenAI / Provider Lain
+                      </label>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            type={showOpenaiKey ? 'text' : 'password'}
+                            value={aiForm.openai_api_key}
+                            onChange={(e) => {
+                              setAiForm((p) => ({ ...p, openai_api_key: e.target.value }));
+                              setClearOpenaiKey(false);
+                              setAiTestResult(null);
+                            }}
+                            placeholder={
+                              aiSettings?.openai_key_source === 'user' &&
+                              aiSettings.openai_key_preview
+                                ? `Kunci tersimpan (${aiSettings.openai_key_preview}) — isi untuk mengganti`
+                                : 'Tempel kunci provider (sk-... / groq-... / dll)'
+                            }
+                            autoComplete="off"
+                            className="w-full px-3 py-2 pr-24 text-sm font-mono-tabular border border-slate-300 rounded-md bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowOpenaiKey((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#0284C7]"
+                          >
+                            {showOpenaiKey ? (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                            {showOpenaiKey ? 'Sembunyikan' : 'Lihat'}
+                          </button>
+                        </div>
+                        {aiSettings?.openai_key_source === 'user' && !clearOpenaiKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setClearOpenaiKey(true);
+                              setAiForm((p) => ({ ...p, openai_api_key: '' }));
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-md border border-red-200 bg-white text-xs font-semibold text-red-700 hover:bg-red-50 whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {clearOpenaiKey ? (
+                          <span className="text-amber-700 font-semibold">
+                            Kunci akan dihapus saat Anda klik Simpan Pengaturan AI.
+                          </span>
+                        ) : aiSettings?.openai_key_source === 'user' ? (
+                          <span className="text-emerald-700 font-semibold">
+                            Kunci saya aktif ({aiSettings.openai_key_preview})
+                          </span>
+                        ) : aiSettings?.openai_key_source === 'server' ? (
+                          <span>
+                            Memakai kunci server — isi di sini untuk memakai kunci sendiri.
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-semibold">
+                            Belum ada kunci — provider lain belum bisa dipakai.
+                          </span>
+                        )}
+                      </p>
+                    </div>
                   </div>
 
                   {aiForm.active_provider === 'openai_compatible' && (
@@ -886,34 +1082,6 @@ export function PengaturanSekolahView({
                           className="w-full px-3 py-2 text-sm font-mono-tabular border border-slate-300 rounded-md bg-white"
                         />
                         <p className="text-[11px] text-slate-500 mt-1">{currentPreset.note}</p>
-                      </div>
-
-                      <div className="pt-3 border-t border-slate-100 space-y-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[#0F294A]">
-                            Kunci API Provider (OPENAI_API_KEY)
-                          </span>
-                          {aiSettings?.openai_key_configured ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Sudah Terpasang di Server
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
-                              <AlertCircle className="w-3.5 h-3.5" />
-                              Belum Diatur di Settings &gt; Secrets
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-600 leading-relaxed">
-                          Untuk keamanan, kunci rahasia penyedia AI tidak diketik di halaman web.
-                          Buka panel <strong>Settings &gt; Secrets</strong> lalu tambahkan secret
-                          bernama{' '}
-                          <code className="px-1 py-0.5 bg-slate-100 rounded font-mono-tabular text-[11px]">
-                            OPENAI_API_KEY
-                          </code>{' '}
-                          berisi kunci dari provider yang Anda pilih.
-                        </p>
                       </div>
 
                       <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer pt-2 border-t border-slate-100">
@@ -1162,11 +1330,8 @@ export function PengaturanSekolahView({
                   OpenRouter, Groq, DeepSeek, atau kustom).
                 </li>
                 <li>
-                  Tambahkan secret bernama{' '}
-                  <code className="px-1 py-0.5 bg-slate-100 rounded text-[11px] font-mono-tabular">
-                    OPENAI_API_KEY
-                  </code>{' '}
-                  di panel <strong>Settings &gt; Secrets</strong>.
+                  Isi <strong>Kunci API Saya</strong> di formulir Pengaturan AI (kunci tiap guru,
+                  tersimpan terenkripsi). Kosongkan bila ingin memakai kunci server.
                 </li>
                 <li>
                   Klik <strong>Simpan Pengaturan AI</strong> lalu <strong>Tes Koneksi AI</strong>{' '}

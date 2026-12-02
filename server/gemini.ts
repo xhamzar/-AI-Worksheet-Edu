@@ -21,17 +21,20 @@ import {
   getJenjangForKelas,
   normalizeDifficultyWeights,
 } from '../src/types.ts';
-import { getAiProviderSettings } from './db.ts';
+import { getAiProviderSettings, getUserApiKey } from './db.ts';
 import { callOpenAICompatibleJson, testOpenAICompatibleConnection } from './openaiClient.ts';
 import {
   cleanEducationalText,
   normalizeQuestionToEducationalStandard,
 } from '../src/utils/questionFormatter.ts';
 
-function getClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getClient(userId?: string | null): GoogleGenAI {
+  // Kunci milik guru diutamakan; kalau kosong, pakai kunci server (env).
+  const apiKey = getUserApiKey(userId, 'gemini') || (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY belum dikonfigurasi pada server.');
+    throw new Error(
+      'Kunci Gemini belum diatur. Isi kunci Gemini Anda di Pengaturan > Penyedia AI (Kunci API Saya), atau atur GEMINI_API_KEY di server.'
+    );
   }
   return new GoogleGenAI({
     apiKey,
@@ -358,7 +361,7 @@ export async function testAiProviderConnection(
   if (activeProvider === 'openai_compatible') {
     const baseUrl = (override?.base_url ?? saved.base_url).trim();
     const model = (override?.model ?? saved.model).trim();
-    const res = await testOpenAICompatibleConnection({ baseUrl, model });
+    const res = await testOpenAICompatibleConnection({ baseUrl, model }, userId);
     return {
       ok: true,
       provider: 'openai_compatible',
@@ -369,7 +372,7 @@ export async function testAiProviderConnection(
   }
 
   const start = Date.now();
-  const ai = getClient();
+  const ai = getClient(userId);
   await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
     contents: 'Balas hanya dengan kata: OK',
@@ -393,14 +396,15 @@ export async function generateWorksheetQuestions(
 ): Promise<QuestionItem[]> {
   return runWithConfiguredProvider(
     userId,
-    () => generateWorksheetQuestionsWithGemini(payload),
-    (cfg) => generateWorksheetQuestionsWithOpenAI(payload, cfg)
+    () => generateWorksheetQuestionsWithGemini(payload, userId),
+    (cfg) => generateWorksheetQuestionsWithOpenAI(payload, cfg, userId)
   );
 }
 
 async function generateWorksheetQuestionsWithOpenAI(
   payload: GenerateQuestionsPayload,
-  cfg: { base_url: string; model: string }
+  cfg: { base_url: string; model: string },
+  userId?: string | null
 ): Promise<QuestionItem[]> {
   const total = Math.max(5, Math.min(50, Math.round(payload.jumlah_soal)));
   const batchSize = 15;
@@ -507,7 +511,7 @@ Kembalikan JSON dengan format PERSIS:
       model: cfg.model,
       systemInstruction,
       userPrompt,
-    });
+    }, userId);
 
     const items = Array.isArray(parsed.questions) ? parsed.questions : [];
     for (const rawItem of items) {
@@ -528,9 +532,10 @@ Kembalikan JSON dengan format PERSIS:
 }
 
 async function generateWorksheetQuestionsWithGemini(
-  payload: GenerateQuestionsPayload
+  payload: GenerateQuestionsPayload,
+  userId?: string | null
 ): Promise<QuestionItem[]> {
-  const ai = getClient();
+  const ai = getClient(userId);
   const total = Math.max(5, Math.min(50, Math.round(payload.jumlah_soal)));
   const batchSize = 15;
   const allQuestions: QuestionItem[] = [];
@@ -670,7 +675,7 @@ export async function regenerateSingleQuestion(
 ): Promise<QuestionItem> {
   return runWithConfiguredProvider(
     userId,
-    () => regenerateSingleQuestionWithGemini(params),
+    () => regenerateSingleQuestionWithGemini(params, userId),
     async (cfg) => {
       const { metadata, existingQuestion, otherQuestionsSummary, instruction, includeSvg } = params;
       const jenjang = metadata.jenjang || getJenjangForKelas(metadata.kelas);
@@ -686,7 +691,7 @@ Soal lama: "${existingQuestion.stimulus ? `${existingQuestion.stimulus} | ` : ''
 Jangan duplikasi soal berikut:\n${otherQuestionsSummary.slice(0, 15).join('\n')}
 ${includeSvg ? 'Sertakan ilustrasi_svg valid jika relevan.' : 'Kosongkan ilustrasi_svg ("").'}
 Format JSON: {"jenis_soal":"${existingQuestion.jenis_soal}","tingkat_kesulitan":"${existingQuestion.tingkat_kesulitan}","level_kognitif":"${existingQuestion.level_kognitif}","stimulus":"","pertanyaan":"...","opsi":[],"pasangan":[],"kunci_jawaban":"...","pembahasan":"...","indikator_soal":"...","ilustrasi_svg":"","ilustrasi_caption":""}`,
-      });
+      }, userId);
       const normalized = normalizeQuestionItem(parsed, existingQuestion.order, [
         existingQuestion.jenis_soal,
       ]);
@@ -701,14 +706,17 @@ Format JSON: {"jenis_soal":"${existingQuestion.jenis_soal}","tingkat_kesulitan":
   );
 }
 
-async function regenerateSingleQuestionWithGemini(params: {
-  metadata: DocumentMetadata;
-  existingQuestion: QuestionItem;
-  otherQuestionsSummary: string[];
-  instruction?: string;
-  includeSvg?: boolean;
-}): Promise<QuestionItem> {
-  const ai = getClient();
+async function regenerateSingleQuestionWithGemini(
+  params: {
+    metadata: DocumentMetadata;
+    existingQuestion: QuestionItem;
+    otherQuestionsSummary: string[];
+    instruction?: string;
+    includeSvg?: boolean;
+  },
+  userId?: string | null
+): Promise<QuestionItem> {
+  const ai = getClient(userId);
   const { metadata, existingQuestion, otherQuestionsSummary, instruction, includeSvg } = params;
   const jenjang = metadata.jenjang || getJenjangForKelas(metadata.kelas);
 
@@ -832,7 +840,7 @@ export async function generateLKPDContent(
   const jenjangLabel = getJenjangPedagogicalLabel(jenjang);
   return runWithConfiguredProvider(
     userId,
-    () => generateLKPDContentWithGemini(payload),
+    () => generateLKPDContentWithGemini(payload, userId),
     async (cfg) => {
       const parsed = await callOpenAICompatibleJson<Record<string, unknown>>({
         baseUrl: cfg.base_url,
@@ -850,14 +858,17 @@ export async function generateLKPDContent(
 - Jumlah pertanyaan evaluasi: ${payload.jumlah_evaluasi}
 
 Kembalikan JSON dengan field: judul_kegiatan, tujuan_pembelajaran, alat_bahan (array string), petunjuk_kegiatan (array string), materi_singkat, aktivitas (array objek {tipe, judul, konten, tabel_headers, tabel_rows, langkah, ilustrasi_svg, ruang_jawaban_baris}), pertanyaan_evaluasi (array {nomor, pertanyaan, ruang_baris, kunci_jawaban}), refleksi_siswa (array string).`,
-      });
+      }, userId);
       return normalizeLKPDResult(parsed, payload);
     }
   );
 }
 
-async function generateLKPDContentWithGemini(payload: GenerateLKPDPayload): Promise<LKPDContent> {
-  const ai = getClient();
+async function generateLKPDContentWithGemini(
+  payload: GenerateLKPDPayload,
+  userId?: string | null
+): Promise<LKPDContent> {
+  const ai = getClient(userId);
   const jenjang = payload.jenjang || getJenjangForKelas(payload.kelas);
   const jenjangLabel = getJenjangPedagogicalLabel(jenjang);
 
@@ -1001,7 +1012,7 @@ export async function generateKisiKisiRows(
   const jenjangLabel = getJenjangPedagogicalLabel(jenjang);
   return runWithConfiguredProvider(
     userId,
-    () => generateKisiKisiRowsWithGemini(metadata, questions),
+    () => generateKisiKisiRowsWithGemini(metadata, questions, userId),
     async (cfg) => {
       const questionSummaries = questions.map((q, idx) => ({
         nomor_soal: idx + 1,
@@ -1020,7 +1031,7 @@ export async function generateKisiKisiRows(
         userPrompt: `Susun tabel kisi-kisi untuk ${jenjang} Kelas ${metadata.kelas} (${metadata.mapel} - ${metadata.materi_pokok}).
 Daftar soal:\n${JSON.stringify(questionSummaries, null, 2)}
 Kembalikan JSON {"rows":[{"nomor":1,"capaian_pembelajaran":"...","tujuan_pembelajaran":"...","materi":"...","indikator_soal":"Disajikan ...","level_kognitif":"LOTS|MOTS|HOTS","bentuk_soal":"Pilihan Ganda","nomor_soal":"1"}]}`,
-      });
+      }, userId);
       return normalizeKisiKisiResult(
         Array.isArray(parsed.rows) ? parsed.rows : [],
         metadata,
@@ -1032,9 +1043,10 @@ Kembalikan JSON {"rows":[{"nomor":1,"capaian_pembelajaran":"...","tujuan_pembela
 
 async function generateKisiKisiRowsWithGemini(
   metadata: DocumentMetadata,
-  questions: QuestionItem[]
+  questions: QuestionItem[],
+  userId?: string | null
 ): Promise<KisiKisiRow[]> {
-  const ai = getClient();
+  const ai = getClient(userId);
   const jenjang = metadata.jenjang || getJenjangForKelas(metadata.kelas);
   const jenjangLabel = getJenjangPedagogicalLabel(jenjang);
 
@@ -1125,7 +1137,7 @@ export async function generateQuestionIllustration(
   const jenjang = params.metadata.jenjang || getJenjangForKelas(params.metadata.kelas);
   return runWithConfiguredProvider(
     userId,
-    () => generateQuestionIllustrationWithGemini(params),
+    () => generateQuestionIllustrationWithGemini(params, userId),
     async (cfg) => {
       const { metadata, question, instruction } = params;
       const parsed = await callOpenAICompatibleJson<{
@@ -1142,7 +1154,7 @@ ${question.opsi.length > 0 ? `Pilihan: ${question.opsi.join(' | ')}` : ''}
 Permintaan: ${instruction?.trim() || `Buat visual yang jelas membantu siswa ${jenjang} memahami soal.`}
 Wajib gunakan format <svg viewBox="0 0 320 180" width="320" height="180" xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="320" height="180" fill="#ffffff" />...</svg> tanpa <script> atau <image>.
 Format JSON: {"ilustrasi_svg":"<svg ...>...</svg>","ilustrasi_caption":"..."}`,
-      });
+      }, userId);
       const cleanSvg = sanitizeSvg(parsed.ilustrasi_svg);
       if (!cleanSvg) {
         throw new Error('Provider AI gagal membuat diagram SVG yang valid. Silakan coba lagi.');
@@ -1155,12 +1167,15 @@ Format JSON: {"ilustrasi_svg":"<svg ...>...</svg>","ilustrasi_caption":"..."}`,
   );
 }
 
-async function generateQuestionIllustrationWithGemini(params: {
-  metadata: DocumentMetadata;
-  question: QuestionItem;
-  instruction?: string;
-}): Promise<{ ilustrasi_svg: string; ilustrasi_caption: string }> {
-  const ai = getClient();
+async function generateQuestionIllustrationWithGemini(
+  params: {
+    metadata: DocumentMetadata;
+    question: QuestionItem;
+    instruction?: string;
+  },
+  userId?: string | null
+): Promise<{ ilustrasi_svg: string; ilustrasi_caption: string }> {
+  const ai = getClient(userId);
   const { metadata, question, instruction } = params;
   const jenjang = metadata.jenjang || getJenjangForKelas(metadata.kelas);
 

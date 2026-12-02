@@ -41,6 +41,7 @@ import {
 import { normalizeQuestionToEducationalStandard } from '../src/utils/questionFormatter.ts';
 import { sanitizeSvg } from '../src/utils/svgHelper.ts';
 import { buildSeedDocuments } from './seedData.ts';
+import { decryptApiKey, encryptApiKey, maskApiKey } from './secrets.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 if (!fs.existsSync(DATA_DIR)) {
@@ -218,6 +219,17 @@ db.exec(`
     model TEXT NOT NULL DEFAULT 'gpt-4o-mini',
     fallback_to_gemini INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL DEFAULT ''
+  );
+
+  -- Kunci API AI per akun guru (terenkripsi, AES-256-GCM). Satu baris per
+  -- guru per provider ('gemini' | 'openai'). Kosong = pakai kunci server
+  -- (env GEMINI_API_KEY / OPENAI_API_KEY) bila ada.
+  CREATE TABLE IF NOT EXISTS user_api_keys (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK (provider IN ('gemini', 'openai')),
+    key_enc TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (user_id, provider)
   );
 
   CREATE TABLE IF NOT EXISTS user_api_tokens (
@@ -1364,8 +1376,7 @@ const VALID_AI_PRESETS: AiProviderPresetId[] = [
 export function getAiProviderSettings(userId?: string | null): AiProviderSettingsResponse {
   const envBaseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim();
   const envModel = (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim());
-  const openaiKeyConfigured = Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim());
+  const keyStatus = getUserApiKeyStatus(userId);
 
   const row = userId
     ? (db.prepare('SELECT * FROM user_ai_settings WHERE user_id = ?').get(userId) as
@@ -1383,8 +1394,12 @@ export function getAiProviderSettings(userId?: string | null): AiProviderSetting
       model: envModel,
       fallback_to_gemini: true,
       updated_at: '',
-      gemini_configured: geminiConfigured,
-      openai_key_configured: openaiKeyConfigured,
+      gemini_configured: keyStatus.gemini.configured,
+      openai_key_configured: keyStatus.openai.configured,
+      gemini_key_source: keyStatus.gemini.source,
+      openai_key_source: keyStatus.openai.source,
+      gemini_key_preview: keyStatus.gemini.preview,
+      openai_key_preview: keyStatus.openai.preview,
       env_base_url: envBaseUrl,
       env_model: envModel,
     };
@@ -1403,8 +1418,12 @@ export function getAiProviderSettings(userId?: string | null): AiProviderSetting
     model: String(row.model || envModel).trim(),
     fallback_to_gemini: Number(row.fallback_to_gemini ?? 1) === 1,
     updated_at: String(row.updated_at ?? ''),
-    gemini_configured: geminiConfigured,
-    openai_key_configured: openaiKeyConfigured,
+    gemini_configured: keyStatus.gemini.configured,
+    openai_key_configured: keyStatus.openai.configured,
+    gemini_key_source: keyStatus.gemini.source,
+    openai_key_source: keyStatus.openai.source,
+    gemini_key_preview: keyStatus.gemini.preview,
+    openai_key_preview: keyStatus.openai.preview,
     env_base_url: envBaseUrl,
     env_model: envModel,
   };
@@ -1466,6 +1485,83 @@ export function updateAiProviderSettings(
   );
 
   return getAiProviderSettings();
+}
+
+// --- Kunci API AI per Akun Guru ---
+
+export type ApiKeyProvider = 'gemini' | 'openai';
+
+/** Simpan kunci API milik satu guru (terenkripsi). key null/kosong = hapus. */
+export function setUserApiKey(
+  userId: string,
+  provider: ApiKeyProvider,
+  key: string | null
+): void {
+  if (!key || !key.trim()) {
+    db.prepare('DELETE FROM user_api_keys WHERE user_id = ? AND provider = ?').run(
+      userId,
+      provider
+    );
+    return;
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO user_api_keys (user_id, provider, key_enc, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(user_id, provider) DO UPDATE SET
+      key_enc = excluded.key_enc,
+      updated_at = excluded.updated_at
+  `).run(userId, provider, encryptApiKey(key.trim()), now);
+}
+
+/** Ambil kunci API milik satu guru (didekripsi). null bila tidak ada/gagal. */
+export function getUserApiKey(
+  userId: string | null | undefined,
+  provider: ApiKeyProvider
+): string | null {
+  if (!userId) return null;
+  const row = db
+    .prepare('SELECT key_enc FROM user_api_keys WHERE user_id = ? AND provider = ?')
+    .get(userId, provider) as { key_enc?: string } | undefined;
+  if (!row?.key_enc) return null;
+  const plain = decryptApiKey(String(row.key_enc));
+  if (plain === null) {
+    console.warn(
+      `[AI Keys] Gagal mendekripsi kunci ${provider} — kunci enkripsi server kemungkinan berubah; guru perlu isi ulang.`
+    );
+  }
+  return plain;
+}
+
+export type ApiKeySource = 'user' | 'server' | 'none';
+
+export interface ApiKeyStatus {
+  configured: boolean;
+  source: ApiKeySource;
+  /** Hanya 4 karakter terakhir kunci MILIK GURU; kunci server tidak pernah ditampilkan. */
+  preview: string;
+}
+
+/** Status kunci per provider: kunci guru diutamakan, lalu kunci server (env). */
+export function getUserApiKeyStatus(
+  userId: string | null | undefined
+): { gemini: ApiKeyStatus; openai: ApiKeyStatus } {
+  const userGemini = getUserApiKey(userId, 'gemini');
+  const userOpenai = getUserApiKey(userId, 'openai');
+  const envGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
+  const envOpenai = Boolean((process.env.OPENAI_API_KEY || '').trim());
+  return {
+    gemini: userGemini
+      ? { configured: true, source: 'user', preview: maskApiKey(userGemini) }
+      : envGemini
+        ? { configured: true, source: 'server', preview: '' }
+        : { configured: false, source: 'none', preview: '' },
+    openai: userOpenai
+      ? { configured: true, source: 'user', preview: maskApiKey(userOpenai) }
+      : envOpenai
+        ? { configured: true, source: 'server', preview: '' }
+        : { configured: false, source: 'none', preview: '' },
+  };
 }
 
 // --- Akun Guru & Sesi Autentikasi ---

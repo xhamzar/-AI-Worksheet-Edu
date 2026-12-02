@@ -42,6 +42,7 @@ import {
   saveContactMessage,
   saveQuestionsToBank,
   setApiTokenStatus,
+  setUserApiKey,
   toggleCommunityLike,
   toggleDocumentLike,
   toggleDocumentSave,
@@ -486,7 +487,32 @@ async function startServer() {
       base_url?: string;
       model?: string;
       fallback_to_gemini?: boolean;
+      // Kunci API milik guru (opsional): hanya diproses bila field-nya dikirim.
+      // String kosong = hapus kunci milik guru (kembali ke kunci server).
+      gemini_api_key?: string;
+      openai_api_key?: string;
     };
+
+    // Validasi kunci bila dikirim: minimal 10 karakter, maksimal 512.
+    for (const field of ['gemini_api_key', 'openai_api_key'] as const) {
+      const value = body?.[field];
+      if (typeof value === 'string' && value.trim() !== '') {
+        if (value.trim().length < 10 || value.trim().length > 512) {
+          res.status(400).json({ error: 'Kunci API tidak valid (panjang 10–512 karakter).' });
+          return;
+        }
+      } else if (value !== undefined && value !== null && typeof value !== 'string') {
+        res.status(400).json({ error: 'Kunci API harus berupa teks.' });
+        return;
+      }
+    }
+
+    if (typeof body?.gemini_api_key === 'string') {
+      setUserApiKey(req.user!.id, 'gemini', body.gemini_api_key);
+    }
+    if (typeof body?.openai_api_key === 'string') {
+      setUserApiKey(req.user!.id, 'openai', body.openai_api_key);
+    }
 
     const activeProvider: AiProviderType =
       body?.active_provider === 'openai_compatible' ? 'openai_compatible' : 'gemini';

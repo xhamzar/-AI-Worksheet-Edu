@@ -347,6 +347,7 @@ export const INFO_PAGES: InfoPageDefinition[] = [
         paragraphs: [
           'AI Worksheet Edu hanya menyimpan data yang diperlukan untuk operasional penyusunan perangkat ajar. Kata sandi akun guru disimpan menggunakan algoritma hashing kriptografis ber-salt (scrypt), bukan teks biasa.',
           'Token akses API eksternal juga disimpan dalam bentuk hash SHA-256 dan hanya ditampilkan penuh satu kali saat dibuat atau diputar ulang.',
+          'Kunci API AI (Gemini / OpenAI dan sejenisnya) yang diisi tiap guru disimpan terenkripsi (AES-256-GCM) per akun, hanya dipakai untuk pembuatan soal akun tersebut, dan tidak pernah ditampilkan utuh di halaman mana pun.',
         ],
       },
       {

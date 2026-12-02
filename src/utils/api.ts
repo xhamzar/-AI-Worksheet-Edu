@@ -316,7 +316,13 @@ export const api = {
   updateAiProviderSettings: (
     payload: Pick<
       AiProviderSettings,
-      'active_provider' | 'preset_id' | 'base_url' | 'model' | 'fallback_to_gemini'
+      | 'active_provider'
+      | 'preset_id'
+      | 'base_url'
+      | 'model'
+      | 'fallback_to_gemini'
+      | 'gemini_api_key'
+      | 'openai_api_key'
     >
   ) =>
     requestJson<AiProviderSettingsResponse>('/api/settings/ai-provider', {

@@ -406,11 +406,20 @@ export interface AiProviderSettings {
   model: string;
   fallback_to_gemini: boolean;
   updated_at: string;
+  /** Kunci API milik guru (hanya untuk dikirim saat menyimpan; tidak pernah diisi dari server). */
+  gemini_api_key?: string;
+  openai_api_key?: string;
 }
 
 export interface AiProviderSettingsResponse extends AiProviderSettings {
   gemini_configured: boolean;
   openai_key_configured: boolean;
+  /** Asal kunci aktif: 'user' (kunci guru sendiri) | 'server' (env/Secrets) | 'none'. */
+  gemini_key_source: 'user' | 'server' | 'none';
+  openai_key_source: 'user' | 'server' | 'none';
+  /** Hanya 4 karakter terakhir kunci milik guru; kunci server tidak pernah ditampilkan. */
+  gemini_key_preview: string;
+  openai_key_preview: string;
   env_base_url: string;
   env_model: string;
 }

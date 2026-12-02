@@ -1,8 +1,6 @@
 import type { DocumentMetadata, QuestionItem } from '../src/types';
 
 const FLUX_MODEL = '@cf/black-forest-labs/flux-1-schnell';
-/** 768px cukup untuk cetak A4 dan lebih hemat Neurons daripada 1024px. */
-const IMAGE_SIZE = 768;
 
 function getCloudflareConfig(): { accountId: string; apiToken: string } {
   const accountId = (process.env.CF_ACCOUNT_ID || '').trim();
@@ -52,12 +50,9 @@ export async function generateQuestionImage(params: {
         Authorization: `Bearer ${apiToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        prompt,
-        steps: 4,
-        width: IMAGE_SIZE,
-        height: IMAGE_SIZE,
-      }),
+      // Model ini hanya menerima prompt + steps (width/height ditolak 400);
+      // hasilnya 1024x1024 (~58 Neurons).
+      body: JSON.stringify({ prompt, steps: 4 }),
     }
   );
 

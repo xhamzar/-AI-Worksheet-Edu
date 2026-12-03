@@ -161,7 +161,7 @@ const QUESTION_ITEM_SCHEMA = {
     butuh_gambar: {
       type: Type.BOOLEAN,
       description:
-        'Wajib diisi. true bila soal ini lebih mudah dipahami dengan visual (diagram, bangun, grafik, benda, denah, proses); false bila soal hitungan/teks murni tanpa perlu gambar.',
+        'Wajib diisi. true bila soal menyebut benda, makhluk, tempat, proses, diagram, bangun, grafik, denah, atau situasi sehari-hari yang terbantu visual — bila ragu, pilih true. false HANYA bila soal hitungan/teks murni tanpa objek visual sama sekali (misal "7 dikali 8"). Topik sains seperti Fotosintesis hampir selalu true.',
     },
     jenis_gambar: {
       type: Type.STRING,
@@ -506,7 +506,7 @@ Aturan wajib penulisan standar pendidikan:
 9. Ikuti komposisi tingkat kesulitan (Mudah, Sedang, Sulit) yang diminta secara akurat.
 10. ${
       payload.sertakan_gambar
-        ? 'Untuk TIAP soal, KAMU yang memutuskan apakah soal itu butuh gambar: isi butuh_gambar true bila soal lebih mudah dipahami dengan visual (diagram, bangun, grafik, benda, denah, proses), false bila soal hitungan/teks murni tanpa perlu gambar. Bila true, isi jenis_gambar dengan saranmu: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu; sertakan ilustrasi_svg valid (<svg viewBox="0 0 320 180" width="320" height="180" xmlns="http://www.w3.org/2000/svg">...</svg>) bila jenis_gambar "svg" atau "keduanya", kosongkan ilustrasi_svg bila jenis_gambar "gambar" (gambar dibuat terpisah). Bila butuh_gambar false, kosongkan jenis_gambar dan ilustrasi_svg.'
+        ? 'Untuk TIAP soal, KAMU yang memutuskan apakah soal itu butuh gambar: isi butuh_gambar true bila soal menyebut benda, makhluk, tempat, proses, diagram, bangun, grafik, denah, atau situasi sehari-hari yang terbantu visual — bila ragu, pilih true. false HANYA bila soal hitungan/teks murni tanpa objek visual sama sekali (misal "7 dikali 8"). Topik sains seperti Fotosintesis hampir selalu true. Bila true, isi jenis_gambar dengan saranmu: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu; sertakan ilustrasi_svg valid (<svg viewBox="0 0 320 180" width="320" height="180" xmlns="http://www.w3.org/2000/svg">...</svg>) bila jenis_gambar "svg" atau "keduanya", kosongkan ilustrasi_svg bila jenis_gambar "gambar" (gambar dibuat terpisah). Bila butuh_gambar false, kosongkan jenis_gambar dan ilustrasi_svg.'
         : 'Isi butuh_gambar false dan kosongkan ilustrasi_svg ("") untuk semua soal karena guru memilih tanpa gambar.'
     }`;
 
@@ -644,7 +644,7 @@ Aturan wajib penulisan standar pendidikan:
 9. Jangan pernah mengulang soal yang sama atau mirip. Buat variasi konteks dan sudut pandang.
 10. ${
       payload.sertakan_gambar
-        ? 'Untuk TIAP soal, KAMU yang memutuskan apakah soal itu butuh gambar: isi butuh_gambar true bila soal lebih mudah dipahami dengan visual (diagram, bangun, grafik, benda, denah, proses), false bila soal hitungan/teks murni tanpa perlu gambar. Bila true, isi jenis_gambar dengan saranmu: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu; sertakan ilustrasi_svg yang rapi, jelas, edukatif (viewBox="0 0 320 180", stroke dan teks terbaca jelas untuk cetak hitam-putih maupun warna) bila jenis_gambar "svg" atau "keduanya", kosongkan ilustrasi_svg bila jenis_gambar "gambar" (gambar dibuat terpisah). Bila butuh_gambar false, kosongkan jenis_gambar dan ilustrasi_svg.'
+        ? 'Untuk TIAP soal, KAMU yang memutuskan apakah soal itu butuh gambar: isi butuh_gambar true bila soal menyebut benda, makhluk, tempat, proses, diagram, bangun, grafik, denah, atau situasi sehari-hari yang terbantu visual — bila ragu, pilih true. false HANYA bila soal hitungan/teks murni tanpa objek visual sama sekali (misal "7 dikali 8"). Topik sains seperti Fotosintesis hampir selalu true. Bila true, isi jenis_gambar dengan saranmu: "svg" untuk diagram/grafik/bangun geometri (garis presisi), "gambar" untuk ilustrasi suasana/benda nyata, "keduanya" bila keduanya membantu; sertakan ilustrasi_svg yang rapi, jelas, edukatif (viewBox="0 0 320 180", stroke dan teks terbaca jelas untuk cetak hitam-putih maupun warna) bila jenis_gambar "svg" atau "keduanya", kosongkan ilustrasi_svg bila jenis_gambar "gambar" (gambar dibuat terpisah). Bila butuh_gambar false, kosongkan jenis_gambar dan ilustrasi_svg.'
         : 'Isi butuh_gambar false dan kosongkan field ilustrasi_svg (string kosong "") karena guru memilih tanpa gambar.'
     }
 11. Kunci jawaban dan pembahasan wajib akurat secara keilmuan, baku, dan mudah dipahami peserta didik ${jenjang}.`;
